@@ -1,0 +1,646 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+
+\title{Your Ethogram Is Confounded With Your Model:\\
+Corpus Structure and Taxonomic Operationalization in\\
+LLM--Human Behavior Annotation}
+\author{Sriman Rathnapu\\University of California, Santa Cruz}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Aggregate accuracy against human annotations is routinely read as a measure of a model's
+capability. We show that on a realistic behavioral-annotation task it is substantially a
+measure of two things that have nothing to do with the model: the demographic structure of
+the corpus, and conventions the annotators never wrote down.
+
+We benchmark four multimodal LLMs against a two-annotator gold standard
+($\kappa = 0.937$, 95\% CI [0.882, 0.976]) on 319 ten-second
+windows of public zoo footage, replicating every condition three times and using
+video-clustered inference throughout. The best model reaches 0.639 accuracy ---
+\emph{below} a constant per-species lookup table that never examines a pixel
+(0.752). On macro-F1 the ordering reverses
+(0.653 versus 0.336; clustered paired
+difference $+0.317$, [+0.073, +0.448]), because the
+demographic prior cannot express the rare behaviors at all. Accuracy and $\kappa$ show no
+detectable advantage over that prior.
+
+Meanwhile 21\%--41\%
+of \emph{every} model's errors --- across two providers, three capability tiers, two prompt
+versions and three frame densities --- fall in a single confusion cell: \emph{Feeding} read as
+\emph{ObjectInteraction}. The confusion is concentrated in elephants
+(0.551 of elephant \emph{Feeding} windows versus
+0.055 giraffe and 0.000 panda),
+where the models' own free-text notes show them identifying a food-delivery enrichment device as
+a toy. Critically, stating the exclusion explicitly in the prompt does not fix it: adding
+``objects that are not food'' to the taxonomy left the confusion unchanged
+(43$\rightarrow$47 errors on GPT-5.6,
+39$\rightarrow$36 on Opus~5).
+
+We conclude that a substantial fraction of what published LLM-versus-human comparisons report
+as model error is corpus structure and unstated domain knowledge; that this component is
+invisible to aggregate accuracy; and that it is not removable by prompt specification alone.
+We additionally report a negative result on confidence-based triage.
+\end{abstract}
+
+\section{Introduction}
+Ethograms---structured, time-indexed records of observable animal behavior---are central to
+behavioral research and zoo welfare monitoring. Producing them by hand is slow and costly, so
+multimodal LLMs, which accept video frames and follow natural-language category definitions,
+are an obvious candidate for automation. The natural way to evaluate that candidate is to
+compare its labels against a human annotator's and report the agreement.
+
+This paper argues that the resulting number means less than it appears to. We ran what we
+believe is a careful version of that evaluation --- four models, three replications each,
+inference that respects the clustering of windows within source videos --- and found that our
+headline accuracy is not distinguishable from a lookup table that maps species to a single
+behavior and never looks at an image. The models are doing something real, but what they are
+doing is invisible in the metric the field reports.
+
+Our contributions:
+\begin{enumerate}
+\item \textbf{A demonstration that aggregate accuracy is confounded with corpus demographics.}
+A constant per-species predictor, fit leave-one-video-out, scores
+0.752 against our gold standard. No model beats it on accuracy or
+$\kappa$. Only macro-F1 separates models from the prior, and it does so decisively.
+\item \textbf{A model-invariant error mode localized to one category boundary.} One confusion
+cell holds 21\%--41\%
+of every model's errors across all eight conditions, and is concentrated in one species.
+\item \textbf{Evidence that this is not a prompt-specification problem.} We inadvertently ran
+the natural experiment: one prompt version states the disambiguating rule and one does not.
+Stating it did not help.
+\item \textbf{Statistically appropriate analysis for clustered behavioral corpora}, including
+a demonstration that marginal accuracies in this design cannot rank models, and a negative
+result on confidence-based triage.
+\end{enumerate}
+
+\section{Related Work}
+Ethograms rest on established observational protocols, notably focal-animal sampling
+\cite{altmann1974}, with careful operationalization of observable behaviors and explicit
+treatment of inter-observer variability \cite{martin2007}. Automated behavior recognition has
+been pursued with pose estimation and supervised action recognition
+\cite{anderson2014,mathis2018}, which achieve strong within-domain accuracy but require
+species-specific training data and controlled camera geometry.
+
+Multimodal LLMs offer a zero-shot alternative, and their application to structured visual
+annotation is growing. Our concern is not with a new recognition pipeline but with how such
+systems are \emph{evaluated}. The methodological point --- that a benchmark's headline number
+can be dominated by dataset structure rather than model behavior --- has analogues in the
+shortcut-learning and dataset-bias literatures; we show it arises acutely in behavioral
+annotation, where class prevalence is tied to species and species is trivially observable.
+
+\section{Dataset and Sampling}
+\subsection{Sources and Ethics}
+All clips come from publicly accessible zoo videos with stable URLs and timestamps recorded
+for reproducibility. Short excerpts were temporarily downloaded for annotation and inference;
+raw video is not redistributed. We release the video manifest, all labels, prompts and analysis
+code. The study involves no intervention with animals. Observation of publicly viewable captive
+animals is non-invasive and outside the scope of animal-research ethical review; we note that
+the holding institutions were not informed, and we therefore report no institution names and
+make no welfare claims about any identified enclosure.
+
+\subsection{Corpus}
+The corpus is 348 non-overlapping 10-second windows from
+14 source videos of three species: elephants
+(132 windows), giant pandas
+(120), and giraffes
+(96). Clips were selected to maximize coverage of
+target behaviors rather than to reflect natural frequencies, so reported behavior frequencies
+are not prevalence estimates. We note that this coverage-driven selection \emph{succeeded} for
+\emph{Feeding}, \emph{Resting} and \emph{Locomotion} and \emph{failed} for
+\emph{Social} and \emph{ObjectInteraction}, which is consequential for what the error
+analysis can support (Section~\ref{sec:provenance}).
+
+\subsection{Clustering}
+\label{sec:clustering}
+Windows are strongly non-independent. They are drawn in runs of 19--32
+consecutive clips per video, and the probability that a window carries the same label as its
+predecessor is 0.807 on the gold set (chance: 0.351). Measured on
+the reference condition, the intra-cluster correlation is 0.304, giving a design effect
+of 7.62 and an effective sample size of 42, not
+319. Every interval in this paper resamples whole \emph{videos}
+($n = 14$), never windows.
+
+\section{Annotation Protocol}
+Two annotators independently labeled all 348 windows using
+focal-animal sampling and a coarse mutually exclusive taxonomy: \emph{Resting},
+\emph{Locomotion}, \emph{Feeding}, \emph{Social}, \emph{ObjectInteraction},
+\emph{OutOfFrame}, \emph{Uncertain}. Each window receives the label occupying the majority of
+the interval. \emph{Uncertain} is defined behaviorally --- no single behavior occupies more
+than half the window --- not as annotator doubt.
+
+\paragraph{Gold standard.} We take as gold the windows where both annotators agree and neither
+says \emph{OutOfFrame} or \emph{Uncertain}: 319 of
+348, spanning all 14 videos. This is
+conservative: it omits the 15 windows humans found hardest.
+We quantify the resulting bias in Section~\ref{sec:gold}.
+
+\section{Models and Inference}
+Each window is represented by frames extracted at fixed offsets; unless stated we use five.
+We evaluate GPT-5.6, Claude Opus 5, Claude Sonnet 5 and Claude Haiku 4.5, queried zero-shot with
+a JSON-schema-constrained response carrying a label, a confidence in $[0,1]$, and a short
+free-text note. We set no temperature (these models do not expose it) and use provider-default
+reasoning effort, held constant across all conditions rather than treated as a factor. Because
+run-to-run variability cannot be suppressed, we measure it: every condition is run three times
+over the full corpus. Reported metrics use the majority label across the three runs throughout;
+we report the standard deviation of per-run accuracy separately as \emph{sd}. In total we
+collect 8,352 model annotations at a cost of
+\$141.59.
+
+\paragraph{Design.} The main benchmark varies model and frame density at a fixed prompt (v2).
+A second prompt version (v1), which lacks one clause of the taxonomy, is analyzed separately in
+Section~\ref{sec:natexp} as a natural experiment rather than as a benchmark factor.
+
+\paragraph{Versioning.} Models were queried by provider alias, not pinned snapshot, over
+2026-08-31 to 2026-09-01. This benchmark is a point-in-time measurement and the aliases will
+resolve to different weights in future.
+
+\section{Metrics}
+We report human--human agreement with Cohen's $\kappa$ \cite{cohen1960} and human--model
+agreement with accuracy, macro-F1 over the five substantive classes, and $\kappa$. All intervals
+are percentile intervals from a 3000-replicate cluster bootstrap \cite{efron1993,cameron2008}
+resampling source videos. Model comparisons are \emph{paired}: each replicate computes the
+difference between two conditions on the identical resampled windows. Across the
+5 paired comparisons in the main benchmark we report Holm-adjusted
+$p$-values.
+
+\section{Results}
+\subsection{Human Agreement}
+The annotators agree on 333 of 348 windows, $\kappa = 0.937$, 95\% CI
+[0.882, 0.976]. Disagreements are diffuse; the largest single cell holds two windows.
+We caution against reading the raw counts as evidence that any category is well operationalized:
+normalized by how often each class is involved, disagreement rates are \emph{Feeding}
+0.025, \emph{Resting}
+0.083, \emph{Locomotion}
+0.114, \emph{ObjectInteraction}
+0.125 and \emph{Social}
+0.143. \emph{ObjectInteraction} looks reliable
+only because it is rare. \emph{Uncertain} is the worst category in the set
+(0.600 disagreement): a behaviorally-defined
+negative is hard for humans to apply as well.
+
+\subsection{The Benchmark, and Why It Is Not Enough}
+Table~\ref{tab:main} reports the six main conditions.
+
+\begin{table}[t]
+\centering\small
+\caption{Main benchmark. All metrics use the majority label over three runs; \emph{sd} is the
+standard deviation of accuracy across those runs. \emph{Unc.} is the fraction of windows the
+model declined to classify (scored as errors). \emph{Stable} is the fraction labeled
+identically in all three runs. Cost is USD for the full three-run condition.}
+\label{tab:main}
+\begin{tabular}{llccccccc}
+\toprule
+Model & Frames & Acc. & sd & Macro-F1 & $\kappa$ & Unc. & Stable & Cost \\
+\midrule
+GPT-5.6 & 5 frames & 0.639 & 0.014 & 0.653 & 0.530 & 0.075 & 81\% & \$9.68 \\
+GPT-5.6 & 3 frames & 0.630 & 0.018 & 0.625 & 0.516 & 0.078 & 77\% & \$6.63 \\
+Claude Opus 5 & 5 frames & 0.561 & 0.008 & 0.561 & 0.408 & 0.034 & 92\% & \$41.69 \\
+Claude Sonnet 5 & 5 frames & 0.545 & 0.002 & 0.582 & 0.382 & 0.016 & 95\% & \$24.48 \\
+GPT-5.6 & 1 frame & 0.527 & 0.016 & 0.495 & 0.396 & 0.075 & 70\% & \$3.79 \\
+Claude Haiku 4.5 & 5 frames & 0.295 & 0.008 & 0.341 & 0.078 & 0.000 & 84\% & \$6.92 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Read alone, 0.639 accuracy against human agreement of 0.937 invites the
+usual conclusion: moderate performance, promising but not deployable. Table~\ref{tab:base}
+shows why that reading is wrong.
+
+\begin{table}[t]
+\centering\small
+\caption{Baselines. The per-species prior maps each species to a single behavior
+(elephants$\rightarrow$Feeding, giraffes$\rightarrow$Feeding, pandas$\rightarrow$Resting) and is fit
+leave-one-video-out. It examines no pixels.}
+\label{tab:base}
+\begin{tabular}{lccc}
+\toprule
+Predictor & Accuracy & Macro-F1 & $\kappa$ \\
+\midrule
+Constant \emph{Feeding} & 0.486 & 0.131 & 0.000 \\
+Per-species prior & 0.752 & 0.336 & 0.570 \\
+\midrule
+Best model (GPT-5.6, 5f) & \textbf{0.639} & \textbf{0.653} & \textbf{0.530} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The constant per-species predictor scores 0.752 --- higher than every
+model in the benchmark. Table~\ref{tab:vs} makes the comparison paired and clustered.
+
+\begin{table}[t]
+\centering\small
+\caption{Best model minus the per-species prior, video-clustered paired bootstrap.}
+\label{tab:vs}
+\begin{tabular}{lccc}
+\toprule
+Metric & Difference & 95\% CI & Separates? \\
+\midrule
+Accuracy & $-0.113$ & [-0.295, +0.091] & no \\
+$\kappa$ & $-0.039$ & [-0.244, +0.237] & no \\
+Macro-F1 & $+0.317$ & [+0.073, +0.448] & \textbf{yes} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On accuracy and $\kappa$ the models show no detectable advantage over knowing the species; the marginal intervals behind these point estimates are examined in Section~\ref{sec:marginal}. On
+macro-F1 they show a large one ($+0.317$, [+0.073, +0.448]).
+The reason is mechanical and important: the prior emits only
+2 of the five labels and can \emph{never}
+recover \emph{Locomotion}, \emph{Social} or \emph{ObjectInteraction}. What the models
+contribute is precisely the behaviors a demographic prior cannot express --- and the
+field's default metric is blind to it.
+
+We take this as the paper's central methodological claim. Accuracy against a human gold
+standard, on a corpus where class prevalence tracks an observable covariate, partly measures the
+corpus. Reporting it without a covariate baseline overstates model capability.
+
+\subsection{Marginal Accuracies Cannot Rank Models}
+\label{sec:marginal}
+As foreshadowed in Section~\ref{sec:clustering}, Table~\ref{tab:marg} gives video-clustered intervals on marginal accuracy. Every interval
+overlaps every other; the widths exceed the entire range separating the models.
+Figure~\ref{fig:pv} shows why: per-video accuracy for the best model spans
+0.156 to
+1.000.
+
+\begin{table}[t]
+\centering\small
+\caption{Marginal accuracy with video-clustered 95\% intervals. These numbers cannot rank
+models and we do not use them to.}
+\label{tab:marg}
+\begin{tabular}{lccc}
+\toprule
+Condition & Acc. & 95\% CI & Width \\
+\midrule
+GPT-5.6, 5 frames & 0.639 & [0.478, 0.781] & 0.303 \\
+GPT-5.6, 3 frames & 0.630 & [0.483, 0.775] & 0.291 \\
+Claude Opus 5, 5 frames & 0.561 & [0.405, 0.727] & 0.322 \\
+Claude Sonnet 5, 5 frames & 0.545 & [0.401, 0.697] & 0.296 \\
+GPT-5.6, 1 frame & 0.527 & [0.414, 0.635] & 0.221 \\
+Claude Haiku 4.5, 5 frames & 0.295 & [0.177, 0.432] & 0.255 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/per_video_accuracy.pdf}
+\caption{Per-video accuracy for GPT-5.6 (5 frames). Marker area is proportional to window
+count; the band is the pooled video-clustered 95\% interval. Fourteen videos scatter across
+almost the entire unit interval, and four fall below 0.320 --- which is why the pooled
+interval is 0.30 wide. The dashed line is the
+constant per-species prior.}
+\label{fig:pv}
+\end{figure}
+
+\subsection{Paired Comparisons}
+Because all conditions see identical windows, paired differences are far better determined
+(Table~\ref{tab:paired}).
+
+\begin{table}[t]
+\centering\small
+\caption{Paired accuracy differences against GPT-5.6 (5 frames), video-clustered bootstrap,
+with Holm adjustment across the 5 comparisons.
+$^{*}$ survives adjustment at $\alpha = 0.05$.}
+\label{tab:paired}
+\begin{tabular}{lcccc}
+\toprule
+Condition & $\Delta$Acc. & 95\% CI & $p$ & Holm $p$ \\
+\midrule
+Claude Haiku 4.5, 5 frames & $-0.345$ & [-0.519, -0.174] & 0.0003 & 0.002$^{*}$ \\
+GPT-5.6, 1 frame & $-0.113$ & [-0.187, -0.042] & 0.0013 & 0.005$^{*}$ \\
+Claude Sonnet 5, 5 frames & $-0.094$ & [-0.175, -0.015] & 0.0247 & 0.074 \\
+Claude Opus 5, 5 frames & $-0.078$ & [-0.186, +0.017] & 0.1247 & 0.249 \\
+GPT-5.6, 3 frames & $-0.009$ & [-0.057, +0.033] & 0.7480 & 0.748 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two results survive multiplicity adjustment. Haiku~4.5 is far below every other model
+($-0.345$), and a single frame is worse than five
+($-0.113$). Three frames
+are indistinguishable from five
+($-0.009$,
+[-0.057, +0.033]) at
+32\% lower cost: temporal context helps, but
+saturates immediately. The Sonnet~5 deficit
+($-0.094$) is
+significant unadjusted but does not survive Holm
+($p = 0.074$), and we do
+not claim it.
+
+We caution against the summary ``model choice dominates.'' The model spread is
+0.345 only because a near-chance model is in the pool.
+Among models that function, the spread from GPT-5.6 to Sonnet~5 is
+0.094, which is
+\emph{smaller} than the frame-density effect
+(0.113). The
+defensible advice is narrower: avoid the bottom capability tier, and use at least three frames.
+
+\subsection{Where the Errors Are}
+\label{sec:errors}
+Table~\ref{tab:pc} and the confusion matrix in Table~\ref{tab:cm} give per-class performance for the best condition, with the number of
+source videos each class is drawn from.
+
+\begin{table}[t]
+\centering\small
+\caption{Per-class performance, GPT-5.6 (5 frames). The \emph{videos} column is essential
+context: two classes come from one and two source videos respectively and cannot support
+per-class inference (Section~\ref{sec:provenance}).}
+\label{tab:pc}
+\begin{tabular}{lrrccc}
+\toprule
+Class & $n$ & Videos & Prec. & Rec. & F1 \\
+\midrule
+Resting & 99 & 9 & 0.884 & 0.768 & 0.822 \\
+Social$^{\dag}$ & 12 & 1 & 0.688 & 0.917 & 0.786 \\
+Locomotion & 39 & 9 & 0.633 & 0.795 & 0.705 \\
+Feeding & 155 & 10 & 0.936 & 0.471 & 0.627 \\
+ObjectInteraction$^{\dag}$ & 14 & 2 & 0.197 & 0.929 & 0.325 \\
+\midrule
+Macro & 319 & --- & 0.667 & 0.776 & 0.653 \\
+\bottomrule
+\end{tabular}
+
+\vspace{3pt}
+\begin{minipage}{0.80\linewidth}
+\footnotesize $^{\dag}$\emph{Social} is drawn from 1 source video and \emph{ObjectInteraction} from 2, both entirely elephant. Roughly a third of our video-clustered bootstrap replicates contain no \emph{Social} windows at all. \textbf{We draw no per-class conclusion from these two rows}; they are shown for completeness, and macro-F1 averages over them.
+\end{minipage}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Confusion matrix, GPT-5.6 (5 frames). Rows are human gold, columns model output.
+The dominant off-diagonal cell is \emph{Feeding} read as \emph{ObjectInteraction}.}
+\label{tab:cm}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+ & Feed & Loco & ObjInt & Rest & Soc & OoF & Unc \\
+\midrule
+Feeding & \textbf{73} & 5 & 47 & 9 & 5 & 0 & 16 \\
+Locomotion & 0 & \textbf{31} & 3 & 1 & 0 & 1 & 3 \\
+ObjectInteraction & 0 & 1 & \textbf{13} & 0 & 0 & 0 & 0 \\
+Resting & 5 & 12 & 2 & \textbf{76} & 0 & 0 & 4 \\
+Social & 0 & 0 & 1 & 0 & \textbf{11} & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Of 155 \emph{Feeding} windows, 47
+are assigned \emph{ObjectInteraction} --- 41\% of all
+115 errors in one cell, a rate of 0.303
+(clustered 95\% CI [0.063, 0.600]). The signature is asymmetric: \emph{Feeding} has high
+precision (0.936) and low recall (0.471), while
+\emph{ObjectInteraction} has high recall (0.929) and very low
+precision (0.197).
+
+This cell is not an artifact of one model. Table~\ref{tab:foi} shows it holds across both
+providers, all three capability tiers, both prompts and all frame densities.
+
+\begin{table}[t]
+\centering\small
+\caption{The \emph{Feeding}$\rightarrow$\emph{ObjectInteraction} cell in all eight
+conditions. The confusion is model-invariant.}
+\label{tab:foi}
+\begin{tabular}{lrrc}
+\toprule
+Condition & F$\rightarrow$OI & All errors & Share \\
+\midrule
+GPT-5.6, 5 frames & 47 & 115 & 41\% \\
+GPT-5.6, 3 frames & 45 & 118 & 38\% \\
+GPT-5.6, 5 frames, v1 & 43 & 124 & 35\% \\
+Claude Sonnet 5, 5 frames & 41 & 145 & 28\% \\
+Claude Opus 5, 5 frames, v1 & 39 & 140 & 28\% \\
+GPT-5.6, 1 frame & 42 & 151 & 28\% \\
+Claude Opus 5, 5 frames & 36 & 140 & 26\% \\
+Claude Haiku 4.5, 5 frames & 48 & 225 & 21\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{It Is Elephants, and It Is Perception}
+The confusion is not uniform across the corpus. Of the 47 errors in
+the reference condition, 43 are elephants and
+4 giraffes; pandas contribute
+0. As rates: 0.551 of elephant
+\emph{Feeding} windows, 0.055 of giraffe, and
+0.000 of panda. Two videos supply
+37 of the
+47.
+
+The models' own notes identify the mechanism. On the affected windows they report, verbatim,
+``\emph{Focal elephant repeatedly touches the enrichment ball with its trunk}'' and
+``\emph{Elephant remains stationary while its trunk contacts a dark enclosure object}.'' The
+objects in question are feeder balls, hay nets and browse racks --- food-delivery devices used
+routinely in zoo husbandry. The model perceived the manipulation correctly and misidentified the
+substrate. This is a perception-plus-domain-knowledge failure, not a definitional one.
+
+\subsection{Stating the Rule Does Not Fix It}
+\label{sec:natexp}
+Our two prompt versions differ in exactly the relevant clause. Version~2 defines
+\emph{ObjectInteraction} as ``manipulating toys or enclosure objects \emph{that are not
+food}'' and \emph{Feeding} as ``eating or manipulating food''; version~1 lacks the exclusion.
+This is the disambiguation an author would write on discovering the confusion, and we can
+measure what it bought:
+
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{F$\rightarrow$OI errors} & \multicolumn{2}{c}{Windows correct} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Model & v1 (no clause) & v2 (clause added) & v1 & v2 \\
+\midrule
+GPT-5.6 & 43 & 47 & 195/319 & 204/319 \\
+Opus 5  & 39 & 36 & 179/319 & 179/319 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The confusion is unchanged: slightly worse on GPT-5.6, slightly better on Opus, neither
+meaningfully. Opus~5 is the sharper illustration --- v1 and v2 get an
+\emph{identical} number of windows right, so the revision redistributed errors without
+removing any. The within-model prompt effect (v1 minus v2, same model, same frames, paired on
+identical windows) is not significant on either provider:
+$-0.028$ [-0.074, +0.011] on GPT-5.6, and
+$+0.000$ [-0.023, +0.027] on Opus~5.
+
+What v2 \emph{did} change is abstention: GPT-5.6's \emph{Uncertain} rate fell from
+0.138 to 0.075, because v2 also instructs the model
+not to retreat to \emph{Uncertain} when unsure. Scoring only attempted windows, the prompt
+effect reverses sign: 0.709 for v1 against 0.692 for v2.
+The revision changed the model's willingness to answer, not its ability to label.
+
+We read this as the strongest evidence in the paper against the intuition that unstated
+conventions are the binding constraint. The convention was stated. The models did not comply,
+because complying requires knowing that a large plastic sphere in an elephant enclosure is
+usually a feeder.
+
+\subsection{Two Classes Cannot Support Inference}
+\label{sec:provenance}
+Coverage-driven selection failed for the two rarest classes, and the failure is worse than the
+counts suggest. All 12 gold \emph{Social} windows come from
+1 source video, and they are \emph{consecutive}: one unbroken
+120-second interaction. All 14
+\emph{ObjectInteraction} windows come from 2 videos, both
+elephant. Under our own video-clustered bootstrap, roughly a third of replicates contain no
+\emph{Social} windows at all, and the clustered interval on \emph{Social} F1 spans nearly the
+unit interval.
+
+We therefore make \textbf{no per-class claim} for \emph{Social} or
+\emph{ObjectInteraction}. Their rows appear in Table~\ref{tab:pc} for completeness with video
+counts attached, and macro-F1 --- which averages over them --- should be read with that in mind.
+We flag this because the apparently striking observation that \emph{Social} is well recovered
+(F1 0.786) is an observation about one scene.
+
+More generally, class and species are nearly confounded in this corpus
+(Table~\ref{tab:sp}): \emph{ObjectInteraction} and \emph{Social} are entirely elephant,
+89 of 99 \emph{Resting} windows are panda.
+Per-class effects and per-species effects are not separable here.
+
+\begin{table}[t]
+\centering\small
+\caption{Per-species accuracy, GPT-5.6 (5 frames), with video-clustered intervals.}
+\label{tab:sp}
+\begin{tabular}{lrcc}
+\toprule
+Species & $n$ & Acc. & 95\% CI \\
+\midrule
+Elephants & 118 & 0.508 & [0.254, 0.778] \\
+Giraffes & 89 & 0.562 & [0.293, 0.792] \\
+Pandas & 112 & 0.839 & [0.752, 0.925] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Gold-Standard Bias Is Small}
+\label{sec:gold}
+Excluding the 15 human disagreements removes the hardest windows
+and should inflate accuracy. It does, negligibly: scoring the best model on those windows
+against either annotator and re-including them moves the headline by less than
+0.010, and no model ranking changes.
+
+\subsection{Confidence-Based Triage: A Negative Result}
+A two-tier workflow --- auto-accept high-confidence labels, route the rest to a human --- is the
+obvious deployment. Table~\ref{tab:triage} tests it, with the clustered intervals we require
+everywhere else.
+
+\begin{table}[t]
+\centering\small
+\caption{Triage on self-reported confidence, GPT-5.6 (5 frames).}
+\label{tab:triage}
+\begin{tabular}{cccc}
+\toprule
+Threshold $\tau$ & Coverage & Accuracy accepted & 95\% CI \\
+\midrule
+0.00 & 100\% & 0.639 & [0.478, 0.781] \\
+0.70 & 94\% & 0.653 & [0.487, 0.797] \\
+0.80 & 83\% & 0.701 & [0.517, 0.851] \\
+0.90 & 58\% & 0.763 & [0.551, 0.946] \\
+0.95 & 43\% & 0.768 & [0.515, 0.991] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Confidence is weakly informative --- accuracy rises from 0.639 at full
+coverage to 0.768 on the most confident
+43\% --- but never reaches a usable operating point, and the
+intervals are wide enough that we state this carefully: \emph{we could not demonstrate} an
+auto-accept tier at $\geq 0.90$, and our data cannot rule one out either.
+
+Self-reported confidence is a weak instrument, since it is emitted in the same response as the
+label. We therefore also test an independent signal available at no extra cost: agreement across
+the three runs. Unanimous windows (81\% of the corpus) are correct
+0.703 of the time (CI [0.523, 0.854]); split-vote windows are
+correct only 0.367 of the time. Ensemble disagreement is thus a considerably
+better \emph{negative} flag than low confidence is --- useful for routing, still short of
+auto-accept.
+
+\section{Discussion}
+\paragraph{Report a covariate baseline, or the number means little.} Our headline accuracy
+looks respectable and is not distinguishable from a species lookup table. Any behavioral corpus
+in which class prevalence tracks an observable covariate --- species, enclosure, time of day ---
+admits the same critique. We suggest that LLM-versus-human annotation studies report the
+strongest trivially-computable covariate predictor alongside the model, and prefer metrics such
+as macro-F1 or $\kappa$ that a degenerate predictor cannot game.
+
+\paragraph{The residual gap is domain knowledge, not definitions.} The single largest error mode (Section~\ref{sec:errors}) survives being written explicitly into the taxonomy. It is not that the categories were
+vague; it is that applying them requires knowing what a zoo enrichment device is for. That is
+acquirable --- by retrieval, by few-shot examples, by a husbandry-aware prompt --- but it is not
+acquirable by more careful wording, which is where practitioner effort usually goes.
+
+\paragraph{Reproducibility is a first-class property.} The most accurate condition is among the
+least self-consistent (81\% of windows labeled identically across three runs,
+against 95\% for Sonnet~5). For a behavioral
+record intended to be reused, a practitioner may reasonably prefer the more stable model.
+
+\section{Limitations}
+The gold standard rests on two annotators, neither a credentialed ethologist, which is a
+particular weakness given that our thesis concerns taxonomy quality. The taxonomy itself lacks a
+stated precedence hierarchy, so genuinely ambiguous combinations (walking while browsing,
+co-feeding in contact) are unresolved by construction; and \emph{Resting} is defined as ``lying
+or sitting,'' which excludes standing rest --- the normal resting posture for giraffes and common
+in elephants. It also contains no stereotypy category, so pacing and weaving are coded as
+ordinary \emph{Locomotion}; the instrument therefore cannot support welfare inference, and we
+make none. \emph{Social} ($n = 12$, one video) and
+\emph{ObjectInteraction} ($n = 14$, two videos) support no per-class
+inference. The corpus is 14 videos and three large, slow, diurnal,
+high-contrast, non-primate species, chosen partly because they are easy to observe; nothing here
+transfers automatically to small, fast, cryptic or socially fine-grained animals. A residual
+protocol mismatch remains: human annotators held one focal individual across a source clip, while
+the model re-derives a focal animal every window with no memory, so a window where the model
+tracks a different individual scores as an error even when its label is right for the animal it
+chose. All models ran at provider-default reasoning effort, and none were pinned to dated
+snapshots. Finally, our intervals are conditional on the three realized runs, and with
+$n = 14$ clusters percentile bootstrap intervals are mildly
+anti-conservative.
+
+\section{Conclusion}
+We benchmarked four multimodal LLMs against a high-reliability human gold standard for ethogram
+annotation and found that the headline metric is dominated by things other than the models. A
+constant per-species lookup table beats every model on accuracy; only macro-F1 reveals that the
+models contribute anything, and what they contribute is exactly the rare behaviors the prior
+cannot express. A single category boundary accounts for a fifth to two-fifths of every model's
+errors, is concentrated in one species, is caused by misidentifying husbandry equipment, and does
+not respond to being stated explicitly in the prompt. We conclude that LLM annotation benchmarks
+in this domain should report covariate baselines as standard, and that the remaining gap is a
+domain-knowledge problem rather than a specification problem.
+
+\section*{Reproducibility}
+We release \texttt{video\_manifest.csv} (source URLs and timestamps for all
+14 videos), both annotators' labels, all
+8,352 model annotations with per-window confidence and notes,
+both prompts, the inference runner, and the analysis code including the clustered bootstrap and
+the script that generates every number in this paper. Raw video is not redistributed. Models were
+queried by alias rather than pinned snapshot; see Section~5.
+
+\begin{thebibliography}{9}
+\bibitem{altmann1974}
+J. Altmann. Observational study of behavior: sampling methods. \emph{Behaviour},
+49(3):227--267, 1974.
+\bibitem{martin2007}
+P. Martin and P. Bateson. \emph{Measuring Behaviour: An Introductory Guide}. Cambridge
+University Press, 3rd edition, 2007.
+\bibitem{cohen1960}
+J. Cohen. A coefficient of agreement for nominal scales. \emph{Educational and Psychological
+Measurement}, 20(1):37--46, 1960.
+\bibitem{anderson2014}
+D. J. Anderson and P. Perona. Toward a science of computational ethology. \emph{Neuron},
+84(1):18--31, 2014.
+\bibitem{mathis2018}
+A. Mathis et al. DeepLabCut: markerless pose estimation of user-defined body parts with deep
+learning. \emph{Nature Neuroscience}, 21:1281--1289, 2018.
+\bibitem{cameron2008}
+A. C. Cameron, J. B. Gelbach and D. L. Miller. Bootstrap-based improvements for inference with
+clustered errors. \emph{Review of Economics and Statistics}, 90(3):414--427, 2008.
+\bibitem{efron1993}
+B. Efron and R. J. Tibshirani. \emph{An Introduction to the Bootstrap}. Chapman and Hall, 1993.
+\end{thebibliography}
+
+\end{document}

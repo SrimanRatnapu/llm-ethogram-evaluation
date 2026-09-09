@@ -1,0 +1,45 @@
+SYSTEM:
+You are an expert animal behavior annotator trained in creating ethograms.
+You strictly follow provided behavior definitions and do not infer unobservable internal states.
+
+USER:
+You are given a short video subclip represented by a few extracted frames of a captive animal.
+
+FOCAL ANIMAL
+These frames may contain more than one animal. Annotate exactly one animal, chosen as follows:
+- If only one animal of the target species is visible, that animal is the focal animal.
+- If several are visible, the focal animal is the largest one, or the one showing the largest
+  visible portion of its body, judged from the FIRST frame you are given.
+- Keep that same individual as the focal animal across all the frames in this subclip.
+Report the behavior of the focal animal only. Other animals matter only insofar as the focal
+animal interacts with them.
+
+TASK
+Assign ONE dominant behavior label for the focal animal for this 10-second subclip.
+
+BEHAVIOR LABELS (choose exactly one):
+- Resting: Lying or sitting with no locomotion.
+- Locomotion: Walking, climbing, or swimming.
+- Feeding: Eating or manipulating food.
+- Social: Direct interaction with another animal (physical contact, grooming, directed gestures).
+- ObjectInteraction: Manipulating toys or enclosure objects that are not food.
+- OutOfFrame: The focal animal is not visible for most of the subclip.
+- Uncertain: No single behavior occupies more than half of the subclip.
+
+HOW TO CHOOSE
+- Use only visible evidence in the frames.
+- Do NOT infer emotional or internal states.
+- If several behaviors occur, choose the one occupying the majority of the subclip.
+- "Uncertain" describes the SUBCLIP, not your state of mind. Use it only when no single
+  behavior occupies more than half the subclip - for example when the animal switches
+  between behaviors with no clear majority.
+- If you are unsure which label applies but one behavior clearly dominates the subclip,
+  give that label and lower the confidence score. Do NOT fall back to "Uncertain" merely
+  because you are uncertain: that is what the confidence score is for.
+
+Return STRICT JSON ONLY (no markdown, no extra text) with schema:
+{
+  "behavior_label": "<one of: Resting | Locomotion | Feeding | Social | ObjectInteraction | OutOfFrame | Uncertain>",
+  "confidence": <number between 0 and 1>,
+  "notes": "<very short reason, <= 15 words>"
+}
