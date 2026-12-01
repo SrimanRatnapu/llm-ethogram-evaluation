@@ -125,7 +125,7 @@ TEX = rf"""\documentclass[11pt]{{article}}
 \title{{Your Ethogram Is Confounded With Your Model:\\
 Corpus Structure and Taxonomic Operationalization in\\
 LLM--Human Behavior Annotation}}
-\author{{Sriman Rathnapu\\University of California, Santa Cruz}}
+\author{{Sriman Ratnapu\\University of California, Santa Cruz}}
 \date{{}}
 
 \begin{{document}}

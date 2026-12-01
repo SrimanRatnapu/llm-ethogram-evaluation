@@ -1,0 +1,20 @@
+arXiv submission metadata (fill the web form with these; PDF-only submission, the PDF was produced by WeasyPrint from HTML, not from TeX, so arXiv accepts it without source)
+
+Title:
+Zero-Shot Multimodal Language Models as Ethogram Annotators on Zoo Webcam Footage: Where They Disagree with Human Observers, and What Their Own Descriptions Reveal
+
+Authors:
+Sriman Ratnapu (University of California, Santa Cruz)
+
+Abstract (1316 characters; arXiv limit 1920):
+Multimodal large language models can label animal behaviour from video frames and a written taxonomy with no training data, but agreement with human annotators says little about where disagreement arises. We evaluated GPT-5.6, Claude Opus 5, Claude Sonnet 5 and Claude Haiku 4.5 against two independent annotators (kappa 0.937) on 348 ten-second windows from 14 zoo webcam recordings of elephants, giraffes and giant pandas, with three runs per model and video- and camera-clustered intervals. Accuracy on the 319 consensus windows was 0.295 to 0.639; no model exceeded a per-species lookup table (0.752) on accuracy or kappa. A third to two thirds of each model's errors fell in three species-specific cells: elephants at enrichment feeders, standing giraffes, and sitting pandas described as eating but coded Resting by the humans. Re-deriving each label from the model's own 15-word description, without frames, reproduced it for 94% to 98% of annotations and changed accuracy by at most 0.009; read cell by cell, the descriptions point to candidate explanations in the input, the taxonomy's application, and the human labels. Per-video label proportions of the best model were 0.298 (total variation) from one annotator's, against 0.029 between annotators. The descriptions cheaply flag windows for human review.
+
+Comments:
+25 pages, 3 figures, 18 tables plus 8 supplementary tables. Code and data: https://github.com/SrimanRatnapu/llm-ethogram-evaluation
+
+Primary category:  q-bio.QM (Quantitative Methods)
+Cross-lists:       cs.CV (Computer Vision and Pattern Recognition); cs.CL (Computation and Language)
+License:           CC BY 4.0 recommended (compatible with later open-access publication in Animals)
+Journal-ref / DOI: leave blank
+
+PDF checks on /home/user/llm-ethogram-evaluation/paper/submission/arxiv/Ratnapu_arxiv.pdf: pages=25; fonts=4; unembedded fonts=none; javascript=False; producer=WeasyPrint 70.0

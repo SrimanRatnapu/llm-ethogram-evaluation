@@ -1,102 +1,108 @@
-# Your Ethogram Is Confounded With Your Model
+# Zero-shot multimodal LLMs as ethogram annotators on zoo webcam footage
 
-Code, data and paper for **"Your Ethogram Is Confounded With Your Model: Corpus Structure and
-Taxonomic Operationalization in LLM–Human Behavior Annotation."**
+Code, data and paper for **"Zero-shot multimodal language models as ethogram annotators on zoo
+webcam footage: where they disagree with human observers, and what their own descriptions
+reveal."**
 
-The paper is in [`paper/main.pdf`](paper/main.pdf).
+The paper is [`paper/main.pdf`](paper/main.pdf) (also `main.md`, `main.tex`, `main.html`).
+Journal targets and estimated acceptance are in [`paper/JOURNALS.md`](paper/JOURNALS.md); the
+reviewer-panel log with every blocking issue and its disposition is in
+[`paper/REVIEW_PANEL.md`](paper/REVIEW_PANEL.md).
 
 ## The short version
 
-We benchmarked four multimodal LLMs against a two-annotator human gold standard (κ = 0.937)
-on 348 ten-second windows of public zoo footage, and found three things:
+Four multimodal LLMs (GPT-5.6, Claude Opus 5, Claude Sonnet 5, Claude Haiku 4.5) were
+evaluated against two independent human annotators (kappa 0.937) on 348 ten-second windows
+from 14 zoo webcam recordings of elephants, giraffes and giant pandas, three runs per model,
+with every interval resampling source videos rather than windows.
 
-1. **A constant per-species lookup table beats every model on accuracy.** It maps
-   elephant→Feeding, giraffe→Feeding, panda→Resting, examines no pixels, scores **0.752**
-   against the best model's **0.639**. Only macro-F1 separates the models from it
-   (+0.317, 95% CI [+0.073, +0.448]) — because the prior cannot express rare behaviors at all.
-2. **21–41% of *every* model's errors fall in one confusion cell**, across two providers,
-   three capability tiers, two prompts and three frame densities: `Feeding` read as
-   `ObjectInteraction`. It is concentrated in elephants (0.551 of elephant `Feeding` windows,
-   versus 0.055 giraffe and 0.000 panda).
-3. **Writing the disambiguating rule into the prompt does not fix it.** Prompt v2 states
-   "objects that are not food"; v1 does not. The confusion was unchanged (43→47 errors on
-   GPT-5.6; Opus 5 got an *identical* number of windows right under both).
-
-The failure is not that the taxonomy was vague. The models' own `notes` show them correctly
-perceiving an elephant manipulating a large ball and calling it a toy — when it is a feeder.
-That is a domain-knowledge gap, not a specification gap.
+1. **No model beats a per-species lookup table on accuracy or kappa.** The table maps
+   elephants and giraffes to Feeding and pandas to Resting, examines no pixels, and scores
+   0.752. Only GPT-5.6 is above it on macro-F1, and only on the bootstrap intervals.
+2. **A third to two thirds of each model's errors sit in three species-specific cells:**
+   elephants working enrichment feeders labelled ObjectInteraction, standing giraffes
+   labelled Uncertain or Resting, and sitting pandas that the models describe as eating and
+   the humans coded Resting.
+3. **Re-deriving each label from the model's own 15-word note, with no frames, reproduces it
+   94 to 98% of the time and changes accuracy by at most 0.01.** Reading the notes cell by cell
+   separates three mechanisms: a description that lacks the deciding feature, a taxonomy
+   applied against its own definition, and a human label set by an unwritten rule. Husbandry
+   knowledge given to the text-only reader empties the elephant cell but reassigns every true
+   ObjectInteraction feeder window as well.
+4. **Per-video activity budgets from the best model are 0.30 (total variation) from one
+   human's, against 0.03 between the two humans**, and closer in 0 of 14 videos.
 
 ## Reproducing the paper
 
-Everything in the paper — every table, the figure, and each number in the prose — regenerates
-from the released CSVs. No API calls, no video, about a minute.
+Every number in the paper regenerates from the released CSVs. No API calls, no video.
 
 ```bash
 pip install -r requirements.txt
-python3 scripts/paper_numbers.py    # CSVs      -> data/paper_numbers.json
-python3 scripts/make_paper.py       # JSON      -> paper/main.tex
-python3 scripts/make_figure.py      # JSON      -> paper/figures/
-python3 scripts/verify_paper.py     # audits every number in main.tex against the JSON
-tectonic -X compile paper/main.tex --outdir paper
+python3 analysis/clean_analysis.py          # CSVs -> data/clean_analysis.json  (about 25 min: 3000-replicate video bootstraps, BCa)
+python3 analysis/make_figures_level2.py     # JSON -> paper/figures/
+python3 analysis/make_paper_level2.py       # JSON -> paper/main.{md,tex,html,pdf}
+python3 analysis/verify_paper_level2.py     # asserts every number in main.md traces to the JSON
+python3 analysis/make_submission.py         # paper/submission/{animals,arxiv}/ packages (see paper/submission/SUBMISSION_GUIDE.md)
 ```
 
-`main.tex` is **generated**, not hand-edited — edit `scripts/make_paper.py` instead, or your
-changes will be overwritten on the next run.
-
-### Why it is built this way
-
-No number in the paper is typed by hand. `paper_numbers.py` is the single source of truth,
-`make_paper.py` injects values into the LaTeX, and `verify_paper.py` scrapes every numeric
-token back out and asserts it traces to the JSON. This caught four real errors during writing,
-including a comparison mislabeled as a within-model contrast when it was measured against a
-different model.
+`main.md` is **generated**; edit `analysis/make_paper_level2.py`, not the paper. The build uses
+pandoc (via `pypandoc_binary`) and WeasyPrint for the PDF; install both with
+`pip install pypandoc_binary weasyprint`.
 
 ## Re-running the models (costs money)
 
 ```bash
-cp .env.example .env      # add your keys; .env is gitignored
-python3 scripts/download_subclips.py            # rebuild clips/ from data/video_manifest.csv
-python3 scripts/label_clips_multimodel.py \
-        --model gpt-5.6 --prompt prompts/prompt_v2.txt \
-        --frames 5 --workers 12 --repeat 3
+cp .env.example .env            # add keys; .env is gitignored
+python3 scripts/download_subclips.py                     # rebuild clips/ from data/video_manifest.csv
+python3 scripts/label_clips_multimodel.py --model gpt-5.6 --prompt prompts/prompt_v2.txt --frames 5 --repeat 3
+python3 analysis/relabel_from_notes.py --arm blind       # text-only relabel of every note (also: husbandry)
+python3 analysis/eval_relabel.py                         # scores the relabel arms
 ```
 
-The runner is resumable (keyed on `filename#run`), aborts immediately on billing/quota errors
-rather than retrying, and writes per-window cost. The full 8-condition grid cost **$141.59**.
+The eight-condition inference grid cost about 142 USD; the three relabel arms about 105 USD.
+Three of the fourteen source videos were no longer online on 2026-09-10
+(`data/video_provenance.csv`), so the released labels and notes, not the footage, are the
+durable artefact.
 
 ## Layout
 
 ```
-paper/      main.tex (generated), main.pdf, figures/
-scripts/    current pipeline — inference runner, analysis, paper generation
-data/       both annotators' labels, 8,352 model annotations, video manifest
-prompts/    prompt_v1.txt and prompt_v2.txt (both needed; v1 is the natural experiment)
-legacy/     superseded GPT-4o scripts, kept for provenance — see legacy/README.md
+paper/        main.{md,tex,html,pdf}, figures/, refs.bib, JOURNALS.md, REVIEW_PANEL.md,
+              submission/ (Animals and arXiv packages, MDPI templates, submission guide)
+analysis/     clean_analysis.py (every number), paper and figure generators, verifier,
+              relabel_from_notes.py and eval_relabel.py (text-only relabel experiment)
+scripts/      inference runner, clip downloader, shared loaders and the video bootstrap
+data/         both annotators' labels, 8,352 model annotations, 19,620 relabels,
+              video manifest and provenance, clean_analysis.json
+prompts/      prompt_v1.txt and prompt_v2.txt
+legacy/       superseded material: the first paper and its pipeline (paper_v1/), the
+              planning documents that led to the current analysis (planning/), and the
+              original single-model GPT-4o scripts
 ```
-
-Scripts resolve paths relative to the repository root, so they work from this layout or from a
-flat directory with the data alongside them.
 
 ## Statistical note
 
-The 348 windows come from only 14 source videos, in runs of consecutive clips. The lag-1
-same-label probability is 0.807 and the design effect is 7.6, so the effective sample size is
-about 42, not 348. **Every interval in the paper resamples whole videos, never windows.**
-Marginal accuracies in this design have ~0.30-wide intervals and cannot rank models; all model
-comparisons are paired within-window, with Holm adjustment.
-
-If you reuse this data, do not compute window-level confidence intervals.
+The 348 windows come from 14 source videos in runs of consecutive clips. The design effect is
+7 to 9 and the effective sample about 36 to 47 windows. Every interval resamples whole videos;
+every model comparison is paired; the headline contrasts are reported under percentile, BCa,
+cluster-t and sign-flip methods, and only what survives all of them is stated as established.
+If you reuse this data, do not compute window-level intervals.
 
 ## Known limitations
 
-Two annotators, neither a credentialed ethologist. The taxonomy has no precedence hierarchy,
-defines `Resting` as "lying or sitting" (excluding standing rest, normal for giraffes), and has
-no stereotypy category — so it cannot support welfare inference. `Social` (n=12) comes from a
-single video and `ObjectInteraction` (n=14) from two; **no per-class conclusion should be drawn
-from either**. Models were queried by provider alias, not pinned snapshot, on 2026-08-31 and
-2026-09-01. Section 9 of the paper is fuller.
+The gold standard is one author with volunteer zoo-education experience and one untrained
+second annotator, working independently from the label definitions and a focal-animal rule;
+neither is a credentialed ethologist. The taxonomy has no precedence rule, no standing-rest
+or rumination category, and no stereotypy category, so it supports no welfare inference.
+Social (n = 12) comes from one video and ObjectInteraction (n = 14) from two; no per-class
+conclusion should be drawn from either. The models saw five still frames, not video. Models
+were queried by provider alias, not pinned snapshot. The paper's Limitations section is fuller.
+
+## Citation
+
+Preprint: arXiv identifier to be added once announced.
 
 ## License
 
 MIT for code (see `LICENSE`). Annotations are released under CC BY 4.0. Source video is not
-redistributed and remains the property of its respective uploaders.
+redistributed and remains the property of its publishers.
